@@ -53,7 +53,8 @@ export async function signInAdmin(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Two-step sign-in' })).toBeVisible();
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByLabel('Code').fill(codeFor(secret, currentStep() + attempt));
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    // exact: "Back to sign in" is on the same page.
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     try {
       await expect(page).not.toHaveURL(/\/login/, { timeout: 5000 });
       return;

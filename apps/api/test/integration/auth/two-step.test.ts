@@ -128,7 +128,7 @@ describe.skipIf(!hasTestDb)('two-step sign-in for admins', () => {
     }
   });
 
-  it('refuses the second step without the signed ticket, or with a forged one', async () => {
+  it('refuses the second step without the ticket, or with an altered one', async () => {
     const c = new Client(h.app);
     expect((await verify(c, '123456')).status).toBe(401);
 
@@ -136,16 +136,17 @@ describe.skipIf(!hasTestDb)('two-step sign-in for admins', () => {
     const d = new Client(h.app);
     await d.login(user.email);
     const ticket = d.cookies.get(TICKET_COOKIE)!;
-    const [body, mac] = ticket.split('.');
-    const forged = JSON.parse(Buffer.from(body!, 'base64url').toString()) as { userId: string };
-    const other = await createUser(h.db, 'SUPER_ADMIN');
-    forged.userId = other.id;
-    d.cookies.set(
-      TICKET_COOKIE,
-      `${Buffer.from(JSON.stringify(forged)).toString('base64url')}.${mac}`,
-    );
+    // Encrypted: the browser can't even read whose sign-in it is.
+    expect(Buffer.from(ticket, 'base64url').toString('latin1')).not.toContain(user.id);
+    const bytes = Buffer.from(ticket, 'base64url');
+    bytes.writeUInt8(bytes.readUInt8(bytes.length - 1) ^ 1, bytes.length - 1);
+    d.cookies.set(TICKET_COOKIE, bytes.toString('base64url'));
     expect((await d.send('post', '/api/v1/auth/two-step/setup', {}, { csrf: true })).status).toBe(
       401,
+    );
+    d.cookies.set(TICKET_COOKIE, ticket);
+    expect((await d.send('post', '/api/v1/auth/two-step/setup', {}, { csrf: true })).status).toBe(
+      200,
     );
   });
 

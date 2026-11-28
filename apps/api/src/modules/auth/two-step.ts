@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { and, count, eq, isNull, lt, or } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import type { Role } from '@mandapambook/shared';
@@ -6,7 +6,7 @@ import type { Db } from '../../db/client.js';
 import { mfaRecoveryCodes, users } from '../../db/schema/index.js';
 import { errors } from '../../http/errors.js';
 import type { RateLimiters } from '../../http/middleware/rate-limit.js';
-import { hmacSha256, safeEqual } from '../../lib/crypto.js';
+import { hmacSha256 } from '../../lib/crypto.js';
 import type { FieldCrypto } from '../../lib/field-crypto.js';
 import { base32Encode, newTotpSecret, otpauthUrl, verifyTotp } from '../../lib/totp.js';
 import type { AuditContext, AuditService } from '../audit/audit.service.js';
@@ -17,10 +17,11 @@ export const TWO_STEP_ROLES: readonly Role[] = ['SUPER_ADMIN', 'ADMIN'];
 const ISSUER = 'MandapamBook';
 const RECOVERY_CODE_COUNT = 10;
 const TICKET_TTL_MS = 10 * 60_000;
+const TICKET_AAD = Buffer.from('mandapambook two-step ticket v1');
 
 /**
  * Proof that the password (or Google) step passed, carried in an httpOnly cookie until
- * the authenticator code is entered. Signed, so the browser cannot alter it; tied to the
+ * the authenticator code is entered. Encrypted, so the browser can neither read nor alter it; tied to the
  * user's permissions version, so a role change in between voids it.
  */
 export interface TwoStepTicket {
@@ -294,20 +295,28 @@ export class TwoStepService {
     return `users:${userId}:totp_secret`;
   }
 
+  /**
+   * AES-256-GCM: the browser can neither read the ticket (who is signing in) nor alter it,
+   * since any change fails the authentication tag.
+   */
   private seal(ticket: TwoStepTicket): string {
-    const body = Buffer.from(JSON.stringify(ticket)).toString('base64url');
-    const mac = createHmac('sha256', this.ticketKey).update(body).digest('base64url');
-    return `${body}.${mac}`;
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.ticketKey, iv);
+    cipher.setAAD(TICKET_AAD);
+    const data = Buffer.concat([cipher.update(JSON.stringify(ticket), 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64url');
   }
 
   private unseal(sealed: string | undefined): TwoStepTicket | null {
     if (!sealed || sealed.length > 1000) return null;
-    const [body, mac] = sealed.split('.');
-    if (!body || !mac) return null;
-    const expected = createHmac('sha256', this.ticketKey).update(body).digest('base64url');
-    if (!safeEqual(mac, expected)) return null;
+    const blob = Buffer.from(sealed, 'base64url');
+    if (blob.length < 29) return null;
     try {
-      const t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as TwoStepTicket;
+      const decipher = createDecipheriv('aes-256-gcm', this.ticketKey, blob.subarray(0, 12));
+      decipher.setAAD(TICKET_AAD);
+      decipher.setAuthTag(blob.subarray(12, 28));
+      const json = Buffer.concat([decipher.update(blob.subarray(28)), decipher.final()]);
+      const t = JSON.parse(json.toString('utf8')) as TwoStepTicket;
       return typeof t.expiresAt === 'number' && t.expiresAt > Date.now() ? t : null;
     } catch {
       return null;
