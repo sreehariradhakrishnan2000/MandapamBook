@@ -32,7 +32,7 @@ export interface TwoStepTicket {
   expiresAt: number;
 }
 
-export interface TwoStepChallenge {
+export interface TwoStepPendingSignIn {
   twoStep: { setup: boolean };
   ticket: string;
 }
@@ -68,7 +68,11 @@ export class TwoStepService {
     return this.enforced && TWO_STEP_ROLES.includes(user.role);
   }
 
-  challenge(user: UserRow, rememberMe: boolean, method: TwoStepTicket['method']): TwoStepChallenge {
+  pendingSignIn(
+    user: UserRow,
+    rememberMe: boolean,
+    method: TwoStepTicket['method'],
+  ): TwoStepPendingSignIn {
     const ticket: TwoStepTicket = {
       userId: user.id,
       permissionsVersion: user.permissionsVersion,

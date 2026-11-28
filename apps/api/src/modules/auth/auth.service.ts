@@ -34,7 +34,7 @@ import {
 } from './password.js';
 import type { GoogleProfile } from './google.js';
 import type { IssuedRefreshToken, RefreshTokenService } from './refresh-tokens.js';
-import type { SetupInfo, TwoStepChallenge, TwoStepService } from './two-step.js';
+import type { SetupInfo, TwoStepPendingSignIn, TwoStepService } from './two-step.js';
 
 type UserRow = typeof users.$inferSelect;
 
@@ -64,9 +64,9 @@ export interface LoginResult {
 }
 
 /** A finished sign-in, or (for admins) the authenticator code still to come. */
-export type LoginOutcome = LoginResult | TwoStepChallenge;
+export type LoginOutcome = LoginResult | TwoStepPendingSignIn;
 
-export function needsTwoStep(outcome: LoginOutcome): outcome is TwoStepChallenge {
+export function needsTwoStep(outcome: LoginOutcome): outcome is TwoStepPendingSignIn {
   return 'twoStep' in outcome;
 }
 
@@ -223,7 +223,7 @@ export class AuthService {
     await this.limiters.reset('loginPerEmail', input.email);
 
     if (this.twoStep.requiredFor(user)) {
-      return this.twoStep.challenge(user, input.rememberMe, 'password');
+      return this.twoStep.pendingSignIn(user, input.rememberMe, 'password');
     }
     const days = input.rememberMe ? this.config.refreshRememberDays : this.config.refreshTtlDays;
     const refresh = await this.refreshTokens.issue(this.db, {
@@ -376,7 +376,7 @@ export class AuthService {
       .update(users)
       .set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() })
       .where(eq(users.id, user.id));
-    if (this.twoStep.requiredFor(user)) return this.twoStep.challenge(user, true, 'google');
+    if (this.twoStep.requiredFor(user)) return this.twoStep.pendingSignIn(user, true, 'google');
     const refresh = await this.refreshTokens.issue(this.db, {
       userId: user.id,
       expiresAt: new Date(Date.now() + this.config.refreshRememberDays * DAY_MS),

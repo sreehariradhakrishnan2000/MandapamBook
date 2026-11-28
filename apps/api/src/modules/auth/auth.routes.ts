@@ -60,7 +60,7 @@ function sendSession(res: Response, result: LoginResult, extra: object = {}): vo
 }
 
 /**
- * Holds the signed "password step passed" ticket while an admin enters their authenticator
+ * Holds the encrypted "password step passed" ticket while an admin enters their authenticator
  * code. httpOnly so page scripts never see it; Strict so other sites can't send it.
  */
 export const TWO_STEP_COOKIE = '__Host-mb_2fa';
