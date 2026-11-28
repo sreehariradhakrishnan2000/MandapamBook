@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect } from '@playwright/test';
 import { WEB_URL } from '../env.js';
 import { linkIn, waitForMail } from './mail.js';
+import { codeFor, currentStep } from './totp.js';
 
 export const PASSWORD = 'mandapam e2e passphrase 2026';
 
@@ -36,6 +37,31 @@ export async function signIn(page: Page, email: string, password = PASSWORD): Pr
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+}
+
+/**
+ * Admin sign-in: password, then the authenticator code. A code is accepted once, so if a
+ * retried test already used this 30-second code, wait for the next one.
+ */
+export async function signInAdmin(page: Page): Promise<void> {
+  const secret = process.env['E2E_ADMIN_TOTP']!;
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(process.env['E2E_ADMIN_EMAIL']!);
+  await page.getByLabel('Password').fill(process.env['E2E_ADMIN_PASSWORD']!);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Two-step sign-in' })).toBeVisible();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByLabel('Code').fill(codeFor(secret, currentStep() + attempt));
+    // exact: "Back to sign in" is on the same page.
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    try {
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 5000 });
+      return;
+    } catch {
+      // Code already used (a retry within the same 30 s): the next step's code works.
+    }
+  }
   await expect(page).not.toHaveURL(/\/login/);
 }
 

@@ -100,6 +100,8 @@ export interface AdminUser {
   emailVerifiedAt: string | null;
   lastLoginAt: string | null;
   lockedUntil: string | null;
+  /** When the admin set up two-step sign-in; null if not (yet). */
+  twoStepEnabledAt?: string | null;
   createdAt: string;
 }
 
@@ -184,6 +186,7 @@ export class AdminApi {
     this.send<unknown>('patch', `/users/${id}/status`, { status, reason });
   markEmailVerified = (id: string) =>
     this.send<{ emailVerifiedAt: string }>('post', `/users/${id}/verify-email`);
+  resetTwoStep = (id: string) => this.send<unknown>('post', `/users/${id}/two-step/reset`);
 
   cities = () => this.get<{ items: CityRow[] }>('/cities');
   addCity = (input: Omit<CityRow, 'id' | 'isActive'>) =>

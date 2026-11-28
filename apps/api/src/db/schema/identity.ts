@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -36,6 +37,14 @@ export const users = pgTable(
     permissionsVersion: integer('permissions_version').notNull().default(1),
     preferredLocale: text('preferred_locale').notNull().default('en'),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    /**
+     * Two-step sign-in (authenticator app). The secret is AES-256-GCM ciphertext; it is set
+     * while setting up and counts only once `totpEnabledAt` is set. `totpLastStep` is the
+     * 30-second step of the last accepted code, so no code works twice.
+     */
+    totpSecretEnc: bytea('totp_secret_enc'),
+    totpEnabledAt: timestamp('totp_enabled_at', { withTimezone: true }),
+    totpLastStep: bigint('totp_last_step', { mode: 'number' }),
     ...timestamps(),
   },
   (t) => [
@@ -120,6 +129,8 @@ export const refreshTokens = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedReason: text('revoked_reason'),
     replacedBy: uuid('replaced_by'),
+    /** When this session passed two-step sign-in; carried over on rotation. */
+    mfaAt: timestamp('mfa_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -167,6 +178,24 @@ export const userIdentities = pgTable(
     uniqueIndex('user_identities_provider_subject_key').on(t.provider, t.subject),
     uniqueIndex('user_identities_user_provider_key').on(t.userId, t.provider),
     check('user_identities_provider', sql`${t.provider} IN ('google')`),
+  ],
+);
+
+/** One-time backup codes for two-step sign-in, stored only as HMAC hashes. */
+export const mfaRecoveryCodes = pgTable(
+  'mfa_recovery_codes',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: bytea('code_hash').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('mfa_recovery_codes_hash_key').on(t.codeHash),
+    index('mfa_recovery_codes_user_idx').on(t.userId),
   ],
 );
 

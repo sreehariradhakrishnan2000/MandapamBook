@@ -28,6 +28,8 @@ export const LIMITS = {
   otpSendPerUser: { points: 5, windowSeconds: 60 * 60 },
   otpSendPerPhone: { points: 5, windowSeconds: 60 * 60 },
   otpVerifyPerUser: { points: 10, windowSeconds: 15 * 60 },
+  // Authenticator codes are 6 digits: a few wrong tries per window, then wait.
+  twoStepPerUser: { points: 5, windowSeconds: 15 * 60 },
   refreshPerIp: { points: 60, windowSeconds: 60 },
   // Holds lock a date for everyone else; cap how often one customer can do that.
   holdPerUser: { points: 6, windowSeconds: 60 * 60 },

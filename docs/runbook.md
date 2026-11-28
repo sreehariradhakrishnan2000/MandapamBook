@@ -243,16 +243,47 @@ data damage. Restore into a new branch, verify it, then switch `DATABASE_URL`.
 
 ## Rotating secrets
 
-| Secret                          | How                                                                                                                                                                          | Effect                                             |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Access / refresh token keys     | `node scripts/generate-secrets.mjs --rotate`. **Prepend** the new `kid:key` to the ring, deploy, and remove the old key after the token TTL (15 min access, 30 days refresh) | No sign-outs                                       |
-| `FIELD_ENCRYPTION_KEYS`         | Prepend a new key. New writes use it and old rows still decrypt. Remove the old key only after re-encrypting                                                                 | No downtime                                        |
-| `CSRF_SECRET`, `OTP_SECRET`     | Replace and deploy                                                                                                                                                           | In-flight forms and OTPs fail once and are retried |
-| Payment keys and webhook secret | Create new ones in the gateway, update secrets, deploy, revoke the old                                                                                                       | Brief window; webhooks are retried by the gateway  |
-| Database / Redis passwords      | Rotate in the provider, update `DATABASE_URL` / `MIGRATION_DATABASE_URL` / `REDIS_URL`, deploy                                                                               | Rolling restart                                    |
+| Secret                          | How                                                                                                                                                                          | Effect                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Access / refresh token keys     | `node scripts/generate-secrets.mjs --rotate`. **Prepend** the new `kid:key` to the ring, deploy, and remove the old key after the token TTL (15 min access, 30 days refresh) | No sign-outs                                                                      |
+| `FIELD_ENCRYPTION_KEYS`         | Prepend a new key. New writes use it and old rows still decrypt. Remove the old key only after re-encrypting                                                                 | No downtime                                                                       |
+| `CSRF_SECRET`, `OTP_SECRET`     | Replace and deploy. **`OTP_SECRET` also protects admins' two-step backup codes:** after replacing it, every admin gets new backup codes on the Account page                  | In-flight forms and OTPs fail once and are retried; old backup codes stop working |
+| Payment keys and webhook secret | Create new ones in the gateway, update secrets, deploy, revoke the old                                                                                                       | Brief window; webhooks are retried by the gateway                                 |
+| Database / Redis passwords      | Rotate in the provider, update `DATABASE_URL` / `MIGRATION_DATABASE_URL` / `REDIS_URL`, deploy                                                                               | Rolling restart                                                                   |
 
 A suspected leak means rotate first, investigate second. The audit log (`/admin/audit`)
 shows who did what.
+
+## Two-step sign-in for admins
+
+Admin and super admin accounts sign in with their password **and** a 6-digit code from an
+authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…). Customers,
+owners and staff are not affected.
+
+- **First sign-in** after this was switched on (or after being made an admin): the sign-in
+  page shows a QR code. Scan it, type the code, then save the 10 backup codes shown once.
+- **Every sign-in after that:** password, then the code from the app. Each code works once.
+- **Phone not to hand:** type a backup code instead (each works once; the admin is emailed).
+  New codes: Account page → Two-step sign-in → "Get new backup codes".
+- **Admin lost both phone and backup codes:** a super admin opens Admin → Users and
+  clicks "Reset two-step" on that person (after confirming it is really them, e.g. a call).
+  They are signed out everywhere and set it up again at their next sign-in. Audited.
+- **The only super admin is locked out:** run this in the Neon SQL editor (staging branch),
+  replacing the email, then sign in and set it up again:
+
+  ```sql
+  UPDATE users SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL
+  WHERE email = 'you@example.com' AND role = 'SUPER_ADMIN';
+  DELETE FROM mfa_recovery_codes
+  WHERE user_id = (SELECT id FROM users WHERE email = 'you@example.com');
+  ```
+
+- Sessions that were open before this was switched on end at their next refresh (within 15
+  minutes), and admins sign in again with a code.
+- `ADMIN_TWO_STEP` cannot be turned off in production (the API refuses to start); it is off
+  only in the API's integration tests that are not about it.
+- The authenticator keys are encrypted with `FIELD_ENCRYPTION_KEYS`: when rotating, keep the
+  old key in the ring, or admins must be reset and set up again.
 
 ## Incidents
 

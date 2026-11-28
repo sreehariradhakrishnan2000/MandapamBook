@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { E2E_DATABASE_URL, E2E_MIGRATION_URL, MAIL_DIR, ROOT, apiEnv } from '../env.js';
+import { newSecret } from './totp.js';
 
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const shell = process.platform === 'win32';
@@ -16,6 +17,8 @@ export default function globalSetup(): () => void {
   rmSync(MAIL_DIR, { recursive: true, force: true });
   process.env['E2E_ADMIN_EMAIL'] = 'e2e-admin@example.test';
   process.env['E2E_ADMIN_PASSWORD'] = randomBytes(18).toString('base64url');
+  // The admin's authenticator key: admins need two-step sign-in, as in production.
+  process.env['E2E_ADMIN_TOTP'] = newSecret();
   execFileSync(
     pnpm,
     ['--filter', '@mandapambook/api', 'exec', 'tsx', join(ROOT, 'apps/e2e/support/prepare-db.ts')],

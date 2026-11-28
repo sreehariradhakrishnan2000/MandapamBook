@@ -73,6 +73,7 @@ const userSummary = {
   phoneVerifiedAt: users.phoneVerifiedAt,
   lastLoginAt: users.lastLoginAt,
   lockedUntil: users.lockedUntil,
+  twoStepEnabledAt: users.totpEnabledAt,
   createdAt: users.createdAt,
 };
 
@@ -224,6 +225,32 @@ export function adminRouter(deps: AdminRouterDeps): Router {
     // Outstanding access tokens carry the old role: cut them off.
     await auth.revokeAllSessions(targetId, 'role_changed');
     res.json({ id: updated.id, role: updated.role });
+  });
+
+  /**
+   * For an admin who lost their phone and backup codes: turns two-step sign-in off so they
+   * set it up again at their next sign-in. Super-admin only, never on yourself, audited.
+   */
+  r.post('/users/:id/two-step/reset', requirePermission('user:role_change'), async (req, res) => {
+    const actor = currentUser(req);
+    const targetId = z.uuid().parse(req.params['id']);
+    if (targetId === actor.userId) {
+      throw errors.forbidden('Ask another super admin to reset your two-step sign-in');
+    }
+    const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, targetId));
+    if (!target) throw errors.notFound('User not found');
+    await auth.resetTwoStep(targetId);
+    await audit.record(
+      {
+        action: 'user.two_step_reset',
+        entityType: 'user',
+        entityId: targetId,
+        actorId: actor.userId,
+        actorRole: actor.role,
+      },
+      auditContext(req),
+    );
+    res.status(204).end();
   });
 
   r.patch('/users/:id/status', requirePermission('user:manage'), async (req, res) => {

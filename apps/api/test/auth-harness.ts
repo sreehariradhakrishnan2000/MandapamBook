@@ -50,6 +50,9 @@ export function testAuthEnv(overrides: Partial<AuthEnv> = {}): AuthEnv {
     LOGIN_MAX_FAILURES: 5,
     LOGIN_LOCKOUT_MINUTES: 15,
     HIBP_ENABLED: false,
+    // Off so tests that sign in as an admin don't each need an authenticator; the
+    // two-step tests (two-step.test.ts) and the e2e journeys run with it on.
+    ADMIN_TWO_STEP: false,
     FIELD_ENCRYPTION_KEYS: [{ kid: 'f1', secret: FIELD_KEY }],
     PAYMENT_PROVIDER: 'mock',
     MOCK_PAYMENT_KEY_SECRET: randomBytes(32),
