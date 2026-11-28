@@ -1,11 +1,19 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, type OnInit, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  type OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { normalizeIndianMobile } from '@mandapambook/shared';
 import { AuthService, type SessionInfo, errorMessage } from '../../core/auth/auth.service';
+import { TwoStepSettings } from '../auth/two-step-settings';
 
 @Component({
   selector: 'app-account',
-  imports: [DatePipe],
+  imports: [DatePipe, TwoStepSettings],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-8 py-6">
@@ -140,6 +148,10 @@ import { AuthService, type SessionInfo, errorMessage } from '../../core/auth/aut
         }
       </section>
 
+      @if (isAdmin()) {
+        <app-two-step-settings />
+      }
+
       <section aria-labelledby="sessions-heading">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="sessions-heading" class="font-display text-lg font-medium">Signed-in devices</h2>
@@ -190,6 +202,10 @@ import { AuthService, type SessionInfo, errorMessage } from '../../core/auth/aut
 export class Account implements OnInit {
   protected readonly auth = inject(AuthService);
   protected readonly sessions = signal<SessionInfo[]>([]);
+  protected readonly isAdmin = computed(() => {
+    const role = this.auth.user()?.role;
+    return role === 'ADMIN' || role === 'SUPER_ADMIN';
+  });
   protected readonly error = signal<string | null>(null);
 
   protected readonly phone = signal('');

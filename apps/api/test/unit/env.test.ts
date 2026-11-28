@@ -153,6 +153,13 @@ describe('loadEnv', () => {
       ).toThrow(/TLS/);
     });
 
+    it('keeps two-step sign-in for admins on in production', () => {
+      const base = { ...prodLike, APP_ENV: 'staging' };
+      expect(loadEnv(base).ADMIN_TWO_STEP).toBe(true);
+      expect(() => loadEnv({ ...base, ADMIN_TWO_STEP: 'false' })).toThrow(/ADMIN_TWO_STEP/);
+      expect(loadEnv({ ...valid, ADMIN_TWO_STEP: 'false' }).ADMIN_TWO_STEP).toBe(false);
+    });
+
     it('only closes the direct API address when the proxy secret is there to check', () => {
       const base = { ...prodLike, APP_ENV: 'staging' };
       expect(loadEnv(base).ONLY_VIA_WEB_PROXY).toBe(false);

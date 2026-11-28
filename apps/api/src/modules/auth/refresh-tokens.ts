@@ -14,6 +14,8 @@ export interface IssuedRefreshToken {
   id: string;
   familyId: string;
   expiresAt: Date;
+  /** When the session passed two-step sign-in, or null. */
+  mfaAt: Date | null;
 }
 
 export type RotationResult =
@@ -53,6 +55,7 @@ export class RefreshTokenService {
       expiresAt: Date;
       deviceInfo?: string | null;
       ip?: string | null;
+      mfaAt?: Date | null;
     },
   ): Promise<IssuedRefreshToken> {
     const token = `${this.signer.kid}.${randomToken(32)}`;
@@ -66,10 +69,11 @@ export class RefreshTokenService {
         expiresAt: input.expiresAt,
         deviceInfo: input.deviceInfo?.slice(0, 255) ?? null,
         ip: input.ip ?? null,
+        mfaAt: input.mfaAt ?? null,
       })
       .returning({ id: refreshTokens.id });
     if (!row) throw new Error('failed to store refresh token');
-    return { token, id: row.id, familyId, expiresAt: input.expiresAt };
+    return { token, id: row.id, familyId, expiresAt: input.expiresAt, mfaAt: input.mfaAt ?? null };
   }
 
   async rotate(
@@ -102,6 +106,7 @@ export class RefreshTokenService {
         expiresAt: current.expiresAt,
         deviceInfo: context.deviceInfo ?? current.deviceInfo,
         ip: context.ip ?? current.ip,
+        mfaAt: current.mfaAt,
       });
       await tx
         .update(refreshTokens)

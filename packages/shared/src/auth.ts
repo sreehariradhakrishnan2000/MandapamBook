@@ -58,6 +58,26 @@ export const otpVerifySchema = z.strictObject({
 
 export const roleChangeSchema = z.strictObject({ role: z.enum(ROLES) });
 
+/** A 6-digit authenticator code, or a backup code like "abcde-fghij". */
+export const twoStepCodeSchema = z.strictObject({
+  code: z
+    .string()
+    .trim()
+    .min(6, 'Enter the 6-digit code from your app')
+    .max(20, 'Enter the 6-digit code from your app'),
+});
+
+/** Login answer for admins: the password was right, the authenticator code comes next. */
+export interface TwoStepPending {
+  twoStep: { setup: boolean };
+}
+
+export interface TwoStepSetup {
+  secret: string;
+  otpauthUrl: string;
+  qrCode: string;
+}
+
 export interface AuthUser {
   id: string;
   email: string;

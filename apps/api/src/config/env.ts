@@ -133,6 +133,8 @@ export const envSchema = z.object({
   LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   /** Check new passwords against Have I Been Pwned (k-anonymity; only a hash prefix is sent). */
   HIBP_ENABLED: booleanString.default(false),
+  /** Admins sign in with a password plus an authenticator-app code. Always on in production. */
+  ADMIN_TWO_STEP: booleanString.default(true),
   /**
    * "Continue with Google" (OAuth web client from Google Cloud Console). Set both to enable;
    * the authorised redirect URI is APP_BASE_URL + /api/v1/auth/google/callback.
@@ -253,6 +255,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       problems.push('REDIS_URL: production requires TLS (rediss://)');
     if (env.EMAIL_PROVIDER !== 'smtp')
       problems.push(`EMAIL_PROVIDER: ${env.EMAIL_PROVIDER} is not allowed in production`);
+    if (!env.ADMIN_TWO_STEP)
+      problems.push(
+        'ADMIN_TWO_STEP: two-step sign-in for admins cannot be turned off in production',
+      );
     if (env.STORAGE_PROVIDER === 'memory')
       problems.push('STORAGE_PROVIDER: memory is not allowed in production');
     // Real production uses a real gateway (in test or live mode), never the built-in mock.

@@ -111,6 +111,15 @@ import { AuthService, errorMessage } from '../../core/auth/auth.service';
                       Mark email verified
                     </button>
                   }
+                  @if (canChangeRoles && u.twoStepEnabledAt && u.id !== myId) {
+                    <button
+                      type="button"
+                      class="mr-3 text-brand-700 underline"
+                      (click)="resetTwoStep(u)"
+                    >
+                      Reset two-step
+                    </button>
+                  }
                   @if (u.id !== myId) {
                     @if (u.status === 'SUSPENDED') {
                       <button type="button" class="underline" (click)="setStatus(u, 'ACTIVE')">
@@ -186,6 +195,22 @@ export class AdminUsers implements OnInit {
       return;
     try {
       await this.api.markEmailVerified(u.id);
+      await this.load();
+    } catch (err) {
+      this.error.set(errorMessage(err));
+    }
+  }
+
+  protected async resetTwoStep(u: AdminUser): Promise<void> {
+    this.error.set(null);
+    if (
+      !confirm(
+        `Reset two-step sign-in for ${u.fullName}? Do this only if they lost their phone and backup codes, and you have confirmed it is really them. They are signed out everywhere and set up their authenticator again at their next sign-in. It is recorded in the audit log.`,
+      )
+    )
+      return;
+    try {
+      await this.api.resetTwoStep(u.id);
       await this.load();
     } catch (err) {
       this.error.set(errorMessage(err));

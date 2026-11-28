@@ -34,6 +34,7 @@ import {
 } from './password.js';
 import type { GoogleProfile } from './google.js';
 import type { IssuedRefreshToken, RefreshTokenService } from './refresh-tokens.js';
+import type { SetupInfo, TwoStepPendingSignIn, TwoStepService } from './two-step.js';
 
 type UserRow = typeof users.$inferSelect;
 
@@ -62,6 +63,13 @@ export interface LoginResult {
   refresh: IssuedRefreshToken;
 }
 
+/** A finished sign-in, or (for admins) the authenticator code still to come. */
+export type LoginOutcome = LoginResult | TwoStepPendingSignIn;
+
+export function needsTwoStep(outcome: LoginOutcome): outcome is TwoStepPendingSignIn {
+  return 'twoStep' in outcome;
+}
+
 const EMAIL_TOKEN_TTL = { VERIFY_EMAIL: 24 * 3600, PASSWORD_RESET: 30 * 60 } as const;
 const OTP_TTL_SECONDS = 5 * 60;
 const OTP_MAX_ATTEMPTS = 5;
@@ -79,6 +87,7 @@ export class AuthService {
     private readonly email: EmailSender,
     private readonly sms: SmsSender,
     private readonly breaches: BreachChecker,
+    private readonly twoStep: TwoStepService,
   ) {}
 
   // ---------------------------------------------------------------- register
@@ -158,7 +167,7 @@ export class AuthService {
   async login(
     input: { email: string; password: string; rememberMe: boolean },
     ctx: ClientContext,
-  ): Promise<LoginResult> {
+  ): Promise<LoginOutcome> {
     await this.limiters.consume('loginPerEmail', input.email);
 
     const [user] = await this.db.select().from(users).where(eq(users.email, input.email));
@@ -213,6 +222,9 @@ export class AuthService {
       .where(eq(users.id, user.id));
     await this.limiters.reset('loginPerEmail', input.email);
 
+    if (this.twoStep.requiredFor(user)) {
+      return this.twoStep.pendingSignIn(user, input.rememberMe, 'mandapambook');
+    }
     const days = input.rememberMe ? this.config.refreshRememberDays : this.config.refreshTtlDays;
     const refresh = await this.refreshTokens.issue(this.db, {
       userId: user.id,
@@ -249,7 +261,7 @@ export class AuthService {
     profile: GoogleProfile,
     intent: 'CUSTOMER' | 'OWNER',
     ctx: ClientContext,
-  ): Promise<LoginResult> {
+  ): Promise<LoginOutcome> {
     if (!profile.emailVerified) throw new GoogleSignInError('email_unverified');
 
     const { user, takenOver } = await this.db.transaction(async (tx) => {
@@ -364,6 +376,7 @@ export class AuthService {
       .update(users)
       .set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() })
       .where(eq(users.id, user.id));
+    if (this.twoStep.requiredFor(user)) return this.twoStep.pendingSignIn(user, true, 'google');
     const refresh = await this.refreshTokens.issue(this.db, {
       userId: user.id,
       expiresAt: new Date(Date.now() + this.config.refreshRememberDays * DAY_MS),
@@ -382,6 +395,117 @@ export class AuthService {
       ctx,
     );
     return { session: await this.sessionFor(user, refresh.familyId), refresh };
+  }
+
+  // ---------------------------------------------------------------- two-step sign-in
+
+  /** QR code and key for setting up the authenticator app (first sign-in as an admin). */
+  async twoStepSetup(ticket: string | undefined): Promise<SetupInfo> {
+    const { user } = await this.twoStep.open(ticket);
+    return this.twoStep.beginSetup(user);
+  }
+
+  /** Second step of an admin sign-in: the authenticator (or backup) code. */
+  async completeTwoStep(
+    ticket: string | undefined,
+    code: string,
+    ctx: ClientContext,
+  ): Promise<LoginResult & { recoveryCodes?: string[] }> {
+    const { user, ticket: t } = await this.twoStep.open(ticket);
+    const checked = await this.twoStep.verify(user, code, ctx);
+    const days = t.rememberMe ? this.config.refreshRememberDays : this.config.refreshTtlDays;
+    const refresh = await this.refreshTokens.issue(this.db, {
+      userId: user.id,
+      expiresAt: new Date(Date.now() + days * DAY_MS),
+      deviceInfo: ctx.deviceInfo ?? null,
+      ip: ctx.ip ?? null,
+      mfaAt: new Date(),
+    });
+    await this.audit.record(
+      {
+        action: 'auth.login',
+        entityType: 'user',
+        entityId: user.id,
+        actorId: user.id,
+        actorRole: user.role,
+        after: {
+          familyId: refresh.familyId,
+          method: t.method,
+          twoStep: checked.usedRecoveryCode ? 'backup_code' : 'authenticator',
+        },
+      },
+      ctx,
+    );
+    if (checked.usedRecoveryCode || checked.recoveryCodes) {
+      await this.sendTwoStepNotice(user, checked.recoveryCodes ? 'enabled' : 'backup_code');
+    }
+    return {
+      session: await this.sessionFor(user, refresh.familyId),
+      refresh,
+      ...(checked.recoveryCodes ? { recoveryCodes: checked.recoveryCodes } : {}),
+    };
+  }
+
+  async twoStepStatus(userId: string): Promise<{ enabled: boolean; recoveryCodesLeft: number }> {
+    return this.twoStep.status(userId);
+  }
+
+  async renewRecoveryCodes(userId: string, code: string, ctx: ClientContext): Promise<string[]> {
+    return this.twoStep.renewRecoveryCodes(userId, code, ctx);
+  }
+
+  /** For a super admin helping someone who lost their phone: signs them out everywhere. */
+  async resetTwoStep(userId: string): Promise<void> {
+    await this.twoStep.reset(userId);
+    await this.revokeAllSessions(userId, 'two_step_reset');
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId));
+    if (user) await this.sendTwoStepNotice(user, 'reset');
+  }
+
+  private async sendTwoStepNotice(
+    user: UserRow,
+    kind: 'enabled' | 'backup_code' | 'reset',
+  ): Promise<void> {
+    const text = {
+      enabled: {
+        subject: 'Two-step sign-in is on for your MandapamBook account',
+        heading: 'Two-step sign-in is on',
+        lines: [
+          'From now on, signing in to your account needs your password and a code from your authenticator app.',
+          'Keep your backup codes somewhere safe. Each one works once if your phone is not with you.',
+        ],
+      },
+      backup_code: {
+        subject: 'A backup code was used to sign in to MandapamBook',
+        heading: 'A backup code was used',
+        lines: [
+          'Someone signed in to your account with one of your two-step backup codes.',
+          "If this wasn't you, change your password now and ask a super admin to reset your two-step sign-in.",
+        ],
+      },
+      reset: {
+        subject: 'Your MandapamBook two-step sign-in was reset',
+        heading: 'Two-step sign-in was reset',
+        lines: [
+          'An administrator reset two-step sign-in on your account, and signed you out everywhere.',
+          'Next time you sign in, you will set up your authenticator app again.',
+        ],
+      },
+    }[kind];
+    await this.email.send({
+      to: user.email,
+      template: 'security_alert',
+      ...renderEmail(
+        {
+          subject: text.subject,
+          heading: text.heading,
+          greetingName: user.fullName.trim().split(/\s+/)[0] ?? user.fullName,
+          paragraphs: text.lines,
+          action: { label: 'Review my account', url: `${this.config.appBaseUrl}/account` },
+        },
+        this.config.appBaseUrl,
+      ),
+    });
   }
 
   private async recordFailedLogin(user: UserRow, ctx: ClientContext): Promise<void> {
@@ -492,6 +616,11 @@ export class AuthService {
     if (!user || user.status === 'SUSPENDED') {
       await this.refreshTokens.revokeFamily(this.db, result.issued.familyId, 'user_inactive');
       throw errors.unauthenticated();
+    }
+    // Admin sessions from before two-step sign-in (or before a promotion) end here.
+    if (this.twoStep.requiredFor(user) && !result.issued.mfaAt) {
+      await this.refreshTokens.revokeFamily(this.db, result.issued.familyId, 'two_step_required');
+      throw errors.unauthenticated('Sign in again to finish two-step sign-in.');
     }
     return { session: await this.sessionFor(user, result.issued.familyId), refresh: result.issued };
   }

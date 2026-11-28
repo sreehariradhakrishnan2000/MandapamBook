@@ -71,6 +71,13 @@
       "when": 1795555817452,
       "tag": "0009_google_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795882228693,
+      "tag": "0010_admin_two_step",
+      "breakpoints": true
     }
   ]
 }
