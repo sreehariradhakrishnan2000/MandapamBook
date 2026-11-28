@@ -223,7 +223,7 @@ export class AuthService {
     await this.limiters.reset('loginPerEmail', input.email);
 
     if (this.twoStep.requiredFor(user)) {
-      return this.twoStep.pendingSignIn(user, input.rememberMe, 'password');
+      return this.twoStep.pendingSignIn(user, input.rememberMe, 'mandapambook');
     }
     const days = input.rememberMe ? this.config.refreshRememberDays : this.config.refreshTtlDays;
     const refresh = await this.refreshTokens.issue(this.db, {

@@ -28,7 +28,8 @@ export interface TwoStepTicket {
   userId: string;
   permissionsVersion: number;
   rememberMe: boolean;
-  method: 'password' | 'google';
+  /** Which account the first step used: a MandapamBook email and password, or Google. */
+  method: 'mandapambook' | 'google';
   expiresAt: number;
 }
 
