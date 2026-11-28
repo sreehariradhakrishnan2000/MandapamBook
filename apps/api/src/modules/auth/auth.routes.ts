@@ -6,6 +6,7 @@ import {
   otpVerifySchema,
   registerSchema,
   resetPasswordSchema,
+  twoStepCodeSchema,
   verifyEmailSchema,
 } from '@mandapambook/shared';
 import { z } from 'zod';
@@ -17,7 +18,9 @@ import {
   type AuthService,
   type ClientContext,
   GoogleSignInError,
+  type LoginOutcome,
   type LoginResult,
+  needsTwoStep,
 } from './auth.service.js';
 import {
   type GoogleProvider,
@@ -51,9 +54,32 @@ function clientContext(req: Request): ClientContext {
   return { ...auditContext(req), deviceInfo: req.get('user-agent')?.slice(0, 255) ?? null };
 }
 
-function sendSession(res: Response, result: LoginResult): void {
+function sendSession(res: Response, result: LoginResult, extra: object = {}): void {
   res.cookie(REFRESH_COOKIE, result.refresh.token, refreshCookieOptions(result.refresh.expiresAt));
-  res.set('Cache-Control', 'no-store').json(result.session);
+  res.set('Cache-Control', 'no-store').json({ ...result.session, ...extra });
+}
+
+/**
+ * Holds the signed "password step passed" ticket while an admin enters their authenticator
+ * code. httpOnly so page scripts never see it; Strict so other sites can't send it.
+ */
+export const TWO_STEP_COOKIE = '__Host-mb_2fa';
+const TWO_STEP_TTL_MS = 10 * 60_000;
+
+function setTwoStepCookie(res: Response, ticket: string): void {
+  // Flags spelled out (not spread from a helper) so they are visible to code scanning.
+  res.cookie(TWO_STEP_COOKIE, ticket, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: TWO_STEP_TTL_MS,
+  });
+}
+
+function twoStepCookie(req: Request): string | undefined {
+  const value: unknown = req.cookies?.[TWO_STEP_COOKIE];
+  return typeof value === 'string' && value.length <= 1000 ? value : undefined;
 }
 
 function refreshCookie(req: Request): string | undefined {
@@ -182,12 +208,21 @@ export function authRouter({
       return fail('failed');
     }
 
-    let result: LoginResult;
+    let result: LoginOutcome;
     try {
       result = await auth.signInWithGoogle(profile, saved.intent, clientContext(req));
     } catch (err) {
       if (err instanceof GoogleSignInError) return fail(err.code);
       throw err;
+    }
+    if (needsTwoStep(result)) {
+      setTwoStepCookie(res, result.ticket);
+      const next = new URLSearchParams({
+        twoStep: result.twoStep.setup ? 'setup' : 'code',
+        returnUrl: saved.returnUrl,
+      });
+      res.set('Cache-Control', 'no-store').redirect(303, `${webBase}/login?${next.toString()}`);
+      return;
     }
     // The web app restores the session from this cookie as soon as the page loads.
     res.cookie(
@@ -205,8 +240,45 @@ export function authRouter({
 
   r.post('/login', limiters.middleware('loginPerIp', byIp), async (req, res) => {
     const input = loginSchema.parse(req.body);
-    sendSession(res, await auth.login(input, clientContext(req)));
+    const outcome = await auth.login(input, clientContext(req));
+    if (needsTwoStep(outcome)) {
+      setTwoStepCookie(res, outcome.ticket);
+      res.set('Cache-Control', 'no-store').json({ twoStep: outcome.twoStep });
+      return;
+    }
+    sendSession(res, outcome);
   });
+
+  // Second step of an admin sign-in. Cookie-carried ticket, so CSRF-protected.
+  r.post(
+    '/two-step/setup',
+    limiters.middleware('loginPerIp', byIp),
+    csrf.verify,
+    async (req, res) => {
+      res.set('Cache-Control', 'no-store').json(await auth.twoStepSetup(twoStepCookie(req)));
+    },
+  );
+
+  r.post(
+    '/two-step/verify',
+    limiters.middleware('loginPerIp', byIp),
+    csrf.verify,
+    async (req, res) => {
+      const { code } = twoStepCodeSchema.parse(req.body);
+      const { recoveryCodes, ...result } = await auth.completeTwoStep(
+        twoStepCookie(req),
+        code,
+        clientContext(req),
+      );
+      res.clearCookie(TWO_STEP_COOKIE, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        path: '/',
+      });
+      sendSession(res, result, recoveryCodes ? { recoveryCodes } : {});
+    },
+  );
 
   // Cookie-authenticated endpoints: CSRF-protected.
   r.post('/refresh', limiters.middleware('refreshPerIp', byIp), csrf.verify, async (req, res) => {
@@ -290,6 +362,21 @@ export function authRouter({
     const familyId = z.uuid().parse(req.params['familyId']);
     await auth.revokeSession(currentUser(req).userId, familyId, clientContext(req));
     res.status(204).end();
+  });
+
+  r.get('/two-step', authenticate, async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await auth.twoStepStatus(currentUser(req).userId));
+  });
+
+  /** New backup codes; the old ones stop working. Needs a current authenticator code. */
+  r.post('/two-step/recovery-codes', authenticate, async (req, res) => {
+    const { code } = twoStepCodeSchema.parse(req.body);
+    const recoveryCodes = await auth.renewRecoveryCodes(
+      currentUser(req).userId,
+      code,
+      clientContext(req),
+    );
+    res.set('Cache-Control', 'no-store').json({ recoveryCodes });
   });
 
   r.post('/otp/send', authenticate, async (req, res) => {

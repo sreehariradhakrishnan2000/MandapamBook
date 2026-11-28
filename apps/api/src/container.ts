@@ -24,6 +24,7 @@ import { AccessTokenService } from './modules/auth/access-tokens.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { GoogleOAuth, type GoogleProvider } from './modules/auth/google.js';
 import { AuthService } from './modules/auth/auth.service.js';
+import { TwoStepService } from './modules/auth/two-step.js';
 import { type BreachChecker, HibpBreachChecker, noBreachCheck } from './modules/auth/password.js';
 import { RefreshTokenService } from './modules/auth/refresh-tokens.js';
 import {
@@ -86,6 +87,7 @@ export type AuthEnv = Pick<
       | 'SENTRY_WEB_DSN'
       | 'APP_ENV'
       | 'SEO_INDEXING'
+      | 'ADMIN_TWO_STEP'
     >
   >;
 
@@ -131,6 +133,15 @@ export function buildContainer(deps: ContainerDeps): Container {
   // Requests never wait on, or fail because of, the mail server. Booking emails use the outbox.
   const directEmail = new BackgroundEmailSender(deps.email, deps.logger);
   const breaches = deps.breaches ?? (env.HIBP_ENABLED ? new HibpBreachChecker() : noBreachCheck);
+  const crypto = new FieldCrypto(env.FIELD_ENCRYPTION_KEYS);
+  const twoStep = new TwoStepService(
+    db,
+    crypto,
+    env.OTP_SECRET,
+    limiters,
+    audit,
+    env.ADMIN_TWO_STEP ?? true,
+  );
   const auth = new AuthService(
     db,
     {
@@ -149,10 +160,10 @@ export function buildContainer(deps: ContainerDeps): Container {
     directEmail,
     deps.sms,
     breaches,
+    twoStep,
   );
   const authenticate = createAuthenticate(accessTokens, deps.revocations);
   const csrf = createCsrf(env.CSRF_SECRET, env.CORS_ORIGINS);
-  const crypto = new FieldCrypto(env.FIELD_ENCRYPTION_KEYS);
 
   const api = Router();
   api.use(limiters.middleware('apiPerIp', byIp));

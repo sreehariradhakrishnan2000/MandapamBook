@@ -104,6 +104,93 @@ describe('auth forms', () => {
     );
   });
 
+  describe('admin two-step sign-in', () => {
+    const typeInto = (el: HTMLElement, id: string, v: string) => {
+      const input = el.querySelector<HTMLInputElement>(`#${id}`)!;
+      input.value = v;
+      input.dispatchEvent(new Event('input'));
+    };
+
+    /** Waits for the component to send a request (it may first fetch a CSRF token). */
+    async function request(http: HttpTestingController, url: string) {
+      for (let i = 0; i < 50; i++) {
+        const [found] = http.match(url);
+        if (found) return found;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      return http.expectOne(url);
+    }
+
+    /** Lets pending promises finish, then re-renders. */
+    async function settle(fixture: { detectChanges(): void }) {
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+        fixture.detectChanges();
+      }
+    }
+
+    async function passwordStep(answer: object) {
+      const fixture = TestBed.createComponent(Login);
+      await fixture.whenStable();
+      const el = fixture.nativeElement as HTMLElement;
+      typeInto(el, 'email', 'admin@example.test');
+      typeInto(el, 'password', 'right password');
+      for (const r of TestBed.inject(HttpTestingController).match('/api/v1/auth/providers'))
+        r.flush({ google: false });
+      el.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+      TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/login').flush(answer);
+      await settle(fixture);
+      return { fixture, el, http: TestBed.inject(HttpTestingController) };
+    }
+
+    it('asks for the authenticator code after a correct password, then signs in', async () => {
+      const { fixture, el, http } = await passwordStep({ twoStep: { setup: false } });
+      expect(el.querySelector('h1')?.textContent).toContain('Two-step sign-in');
+      expect(el.querySelector('#password')).toBeNull();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+      typeInto(el, 'two-step-code', '123456');
+      el.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+      (await request(http, '/api/v1/auth/csrf')).flush({ csrfToken: 't' });
+      const req = await request(http, '/api/v1/auth/two-step/verify');
+      expect(req.request.body).toEqual({ code: '123456' });
+      expect(req.request.headers.get('X-CSRF-Token')).toBe('t');
+      req.flush({ accessToken: 'a', expiresIn: 900, user: { role: 'ADMIN', permissions: [] } });
+      await settle(fixture);
+      expect(navigate).toHaveBeenCalledWith('/');
+    });
+
+    it('shows the QR code on first sign-in, then the backup codes before continuing', async () => {
+      const { fixture, el, http } = await passwordStep({ twoStep: { setup: true } });
+      (await request(http, '/api/v1/auth/csrf')).flush({ csrfToken: 't' });
+      (await request(http, '/api/v1/auth/two-step/setup')).flush({
+        secret: 'ABCD EFGH',
+        otpauthUrl: 'otpauth://totp/x',
+        qrCode: 'data:image/png;base64,AAAA',
+      });
+      await settle(fixture);
+      expect(el.querySelector('h1')?.textContent).toContain('Set up two-step sign-in');
+      expect(el.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+      expect(el.textContent).toContain('ABCD EFGH');
+
+      typeInto(el, 'two-step-code', '654321');
+      el.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+      (await request(http, '/api/v1/auth/two-step/verify')).flush({
+        accessToken: 'a',
+        expiresIn: 900,
+        user: { role: 'ADMIN', permissions: [] },
+        recoveryCodes: ['aaaaa-bbbbb', 'ccccc-ddddd'],
+      });
+      await settle(fixture);
+      expect(el.querySelector('h1')?.textContent).toContain('Save your backup codes');
+      expect(el.textContent).toContain('aaaaa-bbbbb');
+      const next = [...el.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Continue'),
+      )!;
+      expect(next.disabled).toBe(true); // until they confirm the codes are saved
+    });
+  });
+
   it('register labels every field and flags an invalid phone', async () => {
     const fixture = TestBed.createComponent(Register);
     await fixture.whenStable();

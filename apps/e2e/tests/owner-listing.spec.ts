@@ -5,6 +5,7 @@ import {
   expectAccessible,
   registerAndVerify,
   signIn,
+  signInAdmin,
   uniqueEmail,
 } from '../support/journey.js';
 
@@ -86,7 +87,7 @@ test('an owner lists a venue and an admin approves it', async ({ page, browser }
   const adminContext = await browser.newContext();
   const admin = await adminContext.newPage();
   await test.step('admin verifies the owner KYC', async () => {
-    await signIn(admin, process.env['E2E_ADMIN_EMAIL']!, process.env['E2E_ADMIN_PASSWORD']!);
+    await signInAdmin(admin);
     await admin.goto('/admin/owners');
     const row = admin.getByRole('listitem').filter({ hasText: business });
     await row.getByRole('button', { name: 'Verify' }).click();

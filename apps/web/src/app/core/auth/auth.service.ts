@@ -1,7 +1,13 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import type { AuthSession, AuthUser, Permission } from '@mandapambook/shared';
+import type {
+  AuthSession,
+  AuthUser,
+  Permission,
+  TwoStepPending,
+  TwoStepSetup,
+} from '@mandapambook/shared';
 import { firstValueFrom } from 'rxjs';
 
 export const API = '/api/v1';
@@ -61,11 +67,63 @@ export class AuthService {
     return this.user()?.permissions.includes(permission) ?? false;
   }
 
-  async login(email: string, password: string, rememberMe: boolean): Promise<void> {
-    const session = await firstValueFrom(
-      this.http.post<AuthSession>(`${API}/auth/login`, { email, password, rememberMe }),
+  /**
+   * Signs in with a password. Admins get "two-step" back instead of a session: the
+   * password was right, and the authenticator code comes next (see twoStepVerify).
+   */
+  async login(
+    email: string,
+    password: string,
+    rememberMe: boolean,
+  ): Promise<'signed-in' | TwoStepPending> {
+    const res = await firstValueFrom(
+      this.http.post<AuthSession | TwoStepPending>(`${API}/auth/login`, {
+        email,
+        password,
+        rememberMe,
+      }),
     );
+    if ('twoStep' in res) return res;
+    this.setSession(res);
+    return 'signed-in';
+  }
+
+  /** QR code and key for adding MandapamBook to an authenticator app. */
+  async twoStepSetup(): Promise<TwoStepSetup> {
+    const headers = { 'X-CSRF-Token': await this.csrf() };
+    return firstValueFrom(
+      this.http.post<TwoStepSetup>(`${API}/auth/two-step/setup`, {}, { headers }),
+    );
+  }
+
+  /** Finishes an admin sign-in. Returns backup codes the first time, to show once. */
+  async twoStepVerify(code: string): Promise<string[] | null> {
+    const headers = { 'X-CSRF-Token': await this.csrf() };
+    const res = await firstValueFrom(
+      this.http.post<AuthSession & { recoveryCodes?: string[] }>(
+        `${API}/auth/two-step/verify`,
+        { code },
+        { headers },
+      ),
+    );
+    const { recoveryCodes, ...session } = res;
     this.setSession(session);
+    return recoveryCodes ?? null;
+  }
+
+  twoStepStatus(): Promise<{ enabled: boolean; recoveryCodesLeft: number }> {
+    return firstValueFrom(
+      this.http.get<{ enabled: boolean; recoveryCodesLeft: number }>(`${API}/auth/two-step`),
+    );
+  }
+
+  async renewRecoveryCodes(code: string): Promise<string[]> {
+    const res = await firstValueFrom(
+      this.http.post<{ recoveryCodes: string[] }>(`${API}/auth/two-step/recovery-codes`, {
+        code,
+      }),
+    );
+    return res.recoveryCodes;
   }
 
   async register(input: {
