@@ -4,6 +4,10 @@ packages:
 
 # Supply-chain guard: never install a version published less than 7 days ago.
 minimumReleaseAge: 10080
+# One exact version let through early: the fix for CVE-2026-137199 (critical), source reviewed
+# against 7.0.6 on 2026-12-01 and approved by the owner. Remove after 6 December 2026.
+minimumReleaseAgeExclude:
+  - cross-spawn@7.1.0
 
 # Only these packages may run install scripts.
 onlyBuiltDependencies:
@@ -13,9 +17,11 @@ onlyBuiltDependencies:
   - msgpackr-extract
   - '@parcel/watcher'
 
-# Security fixes for dev-only tools (Dependabot alerts). Remove once the parents update.
+# Security fixes (Dependabot alerts). Remove once the parents update.
 overrides:
   # drizzle-kit's loader pins esbuild 0.18 (dev-server CORS advisory, fixed in 0.25).
   '@esbuild-kit/core-utils>esbuild': '^0.25.12'
   # typescript-eslint pins minimatch 10 (glob ReDoS advisory, fixed in 11.0.1).
   '@typescript-eslint/typescript-estree>minimatch': '^11.0.1'
+  # cross-spawn 7.0.6: command injection on Windows (CVE-2026-137199), via eslint and argon2.
+  'cross-spawn@7': '7.1.0'
