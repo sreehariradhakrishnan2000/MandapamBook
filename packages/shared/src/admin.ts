@@ -202,3 +202,93 @@ export interface OwnerEarnings {
   paidOutPaise: number;
   pendingPaise: number;
 }
+
+/** Admin dashboard: the last 30 days, 13 weeks or 12 calendar months, up to today (IST). */
+export const DASHBOARD_RANGES = ['30d', '90d', '12m'] as const;
+export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
+export const dashboardQuerySchema = z.strictObject({
+  range: z.enum(DASHBOARD_RANGES).default('30d'),
+});
+
+/** Money and bookings in one period. Amounts in paise, by the day the money moved. */
+export interface DashboardTotals {
+  collectedPaise: number;
+  refundedPaise: number;
+  /** Platform fees kept (not on fully refunded payments). */
+  feesPaise: number;
+  /** Commission on owner payouts recorded in the period. */
+  commissionPaise: number;
+  /** Bookings paid for in the period. */
+  bookings: number;
+  /** Paid bookings cancelled in the period. */
+  cancellations: number;
+  newCustomers: number;
+  newOwners: number;
+}
+
+export interface DashboardBucket extends Omit<DashboardTotals, 'newCustomers' | 'newOwners'> {
+  /** First and last day covered, YYYY-MM-DD. */
+  from: string;
+  to: string;
+}
+
+export interface AdminDashboard {
+  range: DashboardRange;
+  from: string;
+  to: string;
+  totals: DashboardTotals;
+  /** The period of the same length just before, for comparison. */
+  previous: DashboardTotals;
+  series: DashboardBucket[];
+  /** Where the bookings paid for in the period stand now. */
+  bookingsByStatus: Record<string, number>;
+  topVenues: { name: string; city: string; bookings: number; collectedPaise: number }[];
+  topCities: { name: string; bookings: number; collectedPaise: number }[];
+  /** Next events. No customer details. */
+  upcoming: {
+    refCode: string;
+    eventDate: string;
+    slot: string;
+    venueName: string;
+    hallName: string;
+    guestCount: number;
+    status: string;
+  }[];
+  /** Work waiting for someone, as of now. */
+  queues: {
+    listings: number;
+    kyc: number;
+    awaitingOwner: number;
+    refundsPending: number;
+    refundsFailed: number;
+    payouts: number;
+    payoutsPaise: number;
+  };
+  counts: { customers: number; owners: number; venuesLive: number; upcomingEvents: number };
+}
+
+/** Super admin only: who runs the platform, and how safe sign-in is. */
+export interface PlatformDashboard {
+  admins: {
+    id: string;
+    fullName: string;
+    email: string;
+    role: string;
+    suspended: boolean;
+    twoStep: boolean;
+    lastLoginAt: string | null;
+  }[];
+  /** Devices signed in to admin accounts right now. */
+  adminSessions: number;
+  usersByRole: Record<string, number>;
+  /** Wrong passwords and codes per day for 14 days, oldest first. */
+  failedSignIns: { date: string; count: number }[];
+  last24h: {
+    failedSignIns: number;
+    lockouts: number;
+    twoStepFailures: number;
+    /** An old sign-in token was used again, so that session was ended. */
+    reusedSessions: number;
+  };
+  recentActions: { id: string; action: string; actor: string | null; at: string }[];
+}
