@@ -88,6 +88,9 @@ test('an owner lists a venue and an admin approves it', async ({ page, browser }
   const admin = await adminContext.newPage();
   await test.step('admin verifies the owner KYC', async () => {
     await signInAdmin(admin);
+    await admin.goto('/admin');
+    await expect(admin.getByRole('heading', { name: 'Platform earnings' })).toBeVisible();
+    await expectAccessible(admin, 'admin dashboard');
     await admin.goto('/admin/owners');
     const row = admin.getByRole('listitem').filter({ hasText: business });
     await row.getByRole('button', { name: 'Verify' }).click();

@@ -4,6 +4,7 @@ import {
   type OwnerEarnings,
   type ReportQuery,
   type ReportSummary,
+  dashboardQuerySchema,
   markPayoutPaidSchema,
   payoutQuerySchema,
   reportQuerySchema,
@@ -16,6 +17,7 @@ import type { RateLimiters } from '../../http/middleware/rate-limit.js';
 import { type AuditService, auditContext } from '../audit/audit.service.js';
 import { currentUser, requirePermission } from '../rbac/authenticate.js';
 import { type ScopedResources, parseId, requireOwner } from '../owners/scoped.js';
+import { adminDashboard, platformDashboard } from './admin-dashboard.js';
 
 /** Bookings that represent real business (paid at some point). */
 const PAID_STATUSES = sql`('AWAITING_OWNER','CONFIRMED','COMPLETED','CANCELLED','REFUNDED')`;
@@ -113,6 +115,22 @@ export function reportsRouter(deps: {
     };
     res.set('Cache-Control', 'no-store').json({ summary, payouts: list });
   });
+
+  /** Admin home: money, bookings, people and work waiting. No customer contact details. */
+  r.get('/admin/dashboard', authenticate, requirePermission('report:view'), async (req, res) => {
+    const { range } = dashboardQuerySchema.parse(req.query);
+    res.set('Cache-Control', 'no-store').json(await adminDashboard(db, range));
+  });
+
+  /** Super admin home: the admin team and sign-in security. */
+  r.get(
+    '/admin/dashboard/platform',
+    authenticate,
+    requirePermission('admin:manage'),
+    async (_req, res) => {
+      res.set('Cache-Control', 'no-store').json(await platformDashboard(db));
+    },
+  );
 
   r.get(
     '/admin/reports/summary',
