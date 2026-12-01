@@ -1,10 +1,13 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
+  AdminDashboard,
   BookingsPause,
+  DashboardRange,
   ListingDecision,
   Maintenance,
   OwnerProfileView,
+  PlatformDashboard,
   PlatformSettings,
   Role,
 } from '@mandapambook/shared';
@@ -177,6 +180,10 @@ export class AdminApi {
   ) => this.send<OwnerProfileView>('post', `/owners/${ownerId}/kyc/decision`, decision);
 
   systemHealth = () => this.get<SystemHealthView>('/system-health');
+
+  dashboard = (range: DashboardRange) => this.get<AdminDashboard>('/dashboard', { range });
+  /** Super admins only. */
+  platformDashboard = () => this.get<PlatformDashboard>('/dashboard/platform');
 
   users = (query: { q?: string; role?: string; status?: string; offset?: number }) =>
     this.get<Page<AdminUser>>('/users', query);
