@@ -19,19 +19,19 @@
     "e2e": "pnpm --filter @mandapambook/e2e test"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10",
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "^5.1.0",
     "angular-eslint": "^22.6.0",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.1",
     "prettier": "^3.10.1",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.2",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.0"
   }
 }
