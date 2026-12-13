@@ -92,18 +92,33 @@ import { BeforeYouPay } from './before-you-pay';
           (ngSubmit)="refresh()"
         >
           <div class="grid gap-3 sm:grid-cols-3">
-            <label class="flex flex-col gap-1 text-sm"
-              >Date
-              <input
-                name="date"
-                type="date"
-                required
-                [min]="today"
-                class="rounded-xl border border-slate-300 px-2 py-2"
-                [(ngModel)]="form.date"
-                (change)="refresh()"
-              />
-            </label>
+            <div class="flex flex-col gap-1">
+              <label
+                class="flex flex-col gap-1 text-sm font-semibold"
+                [class.text-brand-700]="!form.date"
+                >Date
+                <input
+                  name="date"
+                  type="date"
+                  required
+                  [min]="today"
+                  class="rounded-xl border px-2 py-2 font-normal text-slate-900"
+                  [class.border-slate-300]="form.date"
+                  [class.border-brand-500]="!form.date"
+                  [class.bg-brand-50]="!form.date"
+                  [class.ring-4]="!form.date"
+                  [class.ring-brand-200]="!form.date"
+                  [attr.aria-describedby]="form.date ? null : 'date-hint'"
+                  [(ngModel)]="form.date"
+                  (change)="refresh()"
+                />
+              </label>
+              @if (!form.date) {
+                <p id="date-hint" class="text-xs font-semibold text-brand-700">
+                  Choose your date first to see the price
+                </p>
+              }
+            </div>
             <label class="flex flex-col gap-1 text-sm"
               >Slot
               <select
