@@ -131,8 +131,11 @@ export const envSchema = z.object({
   REFRESH_TOKEN_REMEMBER_DAYS: z.coerce.number().int().min(1).max(30).default(30),
   LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(20).default(5),
   LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
-  /** Check new passwords against Have I Been Pwned (k-anonymity; only a hash prefix is sent). */
-  HIBP_ENABLED: booleanString.default(false),
+  /**
+   * Check new passwords against Have I Been Pwned (k-anonymity; only a hash prefix is sent).
+   * Unset means on in production and off elsewhere.
+   */
+  HIBP_ENABLED: blankIsUnset(booleanString),
   /** Admins sign in with a password plus an authenticator-app code. Always on in production. */
   ADMIN_TWO_STEP: booleanString.default(true),
   /**
@@ -220,7 +223,7 @@ export const envSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().min(16).optional(),
 });
 
-export type Env = z.infer<typeof envSchema>;
+export type Env = Omit<z.infer<typeof envSchema>, 'HIBP_ENABLED'> & { HIBP_ENABLED: boolean };
 
 export class EnvValidationError extends Error {
   override name = 'EnvValidationError';
@@ -238,7 +241,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       .join('\n');
     throw new EnvValidationError(`Invalid environment configuration:\n${problems}`);
   }
-  const env = result.data;
+  const env: Env = {
+    ...result.data,
+    HIBP_ENABLED: result.data.HIBP_ENABLED ?? result.data.NODE_ENV === 'production',
+  };
   const problems: string[] = [];
   if (env.APP_ENV && env.NODE_ENV !== 'production') {
     problems.push('APP_ENV: only meaningful with NODE_ENV=production');
