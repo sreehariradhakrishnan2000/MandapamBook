@@ -128,7 +128,15 @@ export function buildContainer(deps: ContainerDeps): Container {
   const { env, db } = deps;
   const accessTokens = new AccessTokenService(env.ACCESS_TOKEN_KEYS, env.ACCESS_TOKEN_TTL_SECONDS);
   const refreshTokens = new RefreshTokenService(env.REFRESH_TOKEN_KEYS);
-  const limiters = new RateLimiters(deps.redis, deps.limitOverrides);
+  // An unknown email must be refused after as many tries as a real account takes to lock,
+  // or the difference reveals which emails are registered.
+  const limiters = new RateLimiters(deps.redis, {
+    loginPerEmail: {
+      points: env.LOGIN_MAX_FAILURES,
+      windowSeconds: env.LOGIN_LOCKOUT_MINUTES * 60,
+    },
+    ...deps.limitOverrides,
+  });
   const audit = new AuditService(db, deps.logger);
   // Requests never wait on, or fail because of, the mail server. Booking emails use the outbox.
   const directEmail = new BackgroundEmailSender(deps.email, deps.logger);
