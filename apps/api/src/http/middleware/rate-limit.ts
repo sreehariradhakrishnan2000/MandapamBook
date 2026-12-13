@@ -19,10 +19,12 @@ export const LIMITS = {
   apiPerIp: { points: 300, windowSeconds: 60 },
   apiPerUser: { points: 600, windowSeconds: 60 },
   loginPerIp: { points: 20, windowSeconds: 15 * 60 },
-  loginPerEmail: { points: 10, windowSeconds: 15 * 60 },
+  // The API sets this to the lockout settings, so the 429 gives nothing away.
+  loginPerEmail: { points: 5, windowSeconds: 15 * 60 },
   registerPerIp: { points: 10, windowSeconds: 60 * 60 },
   passwordResetPerIp: { points: 10, windowSeconds: 60 * 60 },
   passwordResetPerEmail: { points: 3, windowSeconds: 60 * 60 },
+  accountNoticePerEmail: { points: 3, windowSeconds: 60 * 60 },
   verifyEmailPerIp: { points: 30, windowSeconds: 60 * 60 },
   verifyEmailResendPerUser: { points: 3, windowSeconds: 60 * 60 },
   otpSendPerUser: { points: 5, windowSeconds: 60 * 60 },

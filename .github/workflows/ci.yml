@@ -210,6 +210,8 @@ jobs:
         with:
           context: .
           file: docker/${{ matrix.image }}.Dockerfile
+          # Rebuild the final stage every time, so OS security upgrades are not served from cache.
+          no-cache-filters: runtime
           tags: mandapambook-${{ matrix.image }}:ci
           load: true
           push: false

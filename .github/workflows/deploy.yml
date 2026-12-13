@@ -62,6 +62,8 @@ jobs:
         with:
           context: .
           file: docker/${{ matrix.image }}.Dockerfile
+          # Rebuild the final stage every time, so OS security upgrades are not served from cache.
+          no-cache-filters: runtime
           push: true
           build-args: APP_VERSION=${{ github.sha }}
           tags: ${{ steps.img.outputs.prefix }}-${{ matrix.image }}:${{ github.sha }}

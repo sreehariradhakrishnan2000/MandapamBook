@@ -208,8 +208,20 @@ describe('loadEnv', () => {
       });
     });
 
+    it('turns the breached-password check on unless told otherwise', () => {
+      expect(loadEnv({ ...prodLike, APP_ENV: 'staging' }).HIBP_ENABLED).toBe(true);
+      const off = loadEnv({ ...prodLike, APP_ENV: 'staging', HIBP_ENABLED: 'false' });
+      expect(off.HIBP_ENABLED).toBe(false);
+    });
+
     it('rejects APP_ENV outside NODE_ENV=production', () => {
       expect(() => loadEnv({ ...valid, APP_ENV: 'staging' })).toThrow(/NODE_ENV=production/);
     });
+  });
+
+  it('checks for breached passwords by default only in production', () => {
+    expect(loadEnv(valid).HIBP_ENABLED).toBe(false);
+    expect(loadEnv({ ...valid, HIBP_ENABLED: '' }).HIBP_ENABLED).toBe(false);
+    expect(loadEnv({ ...valid, HIBP_ENABLED: 'true' }).HIBP_ENABLED).toBe(true);
   });
 });

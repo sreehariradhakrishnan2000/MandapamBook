@@ -53,7 +53,7 @@ For a suspected key leak, replace the ring outright instead. That signs everyone
 
 ## Passwords
 
-argon2id, 64 MiB, t=3, p=1, rehashed transparently on login when the parameters change. 10–128 characters, must not contain the email name. With `HIBP_ENABLED=true`, new passwords are checked against Have I Been Pwned using k-anonymity (only 5 hex characters of the SHA-1 leave the server). If HIBP is unreachable the check is skipped (fails open).
+argon2id, 64 MiB, t=3, p=1, rehashed transparently on login when the parameters change. 10–128 characters, must not contain the email name. In production (or with `HIBP_ENABLED=true`), new passwords are checked against Have I Been Pwned using k-anonymity (only 5 hex characters of the SHA-1 leave the server). If HIBP is unreachable the check is skipped (fails open).
 
 ## CSRF
 
