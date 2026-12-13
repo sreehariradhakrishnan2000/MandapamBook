@@ -2,6 +2,10 @@
 
 A marketplace for booking kalyana mandapams, convention halls and auditoriums for weddings and functions in India.
 
+**Live site:** [mandapambooking.in](https://mandapambooking.in/)
+
+![MandapamBook preview](https://sreehari--portfolio.sreehariradhakrishnan2000.workers.dev/img/mandapam-1280.webp)
+
 Plan and architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Repository layout
