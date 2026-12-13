@@ -138,7 +138,7 @@ export class AuthService {
 
     if (created) {
       await this.sendEmailToken(created, 'VERIFY_EMAIL');
-    } else {
+    } else if (await this.mayNotifyExisting(input.email)) {
       await this.email.send({
         to: input.email,
         template: 'account_exists',
@@ -159,6 +159,20 @@ export class AuthService {
           this.config.appBaseUrl,
         ),
       });
+    }
+  }
+
+  /**
+   * Caps the notices to an existing address, so sign-up can't be used to flood an inbox.
+   * Over the cap nothing is sent and the answer stays the same, revealing nothing.
+   */
+  private async mayNotifyExisting(email: string): Promise<boolean> {
+    try {
+      await this.limiters.consume('accountNoticePerEmail', email);
+      return true;
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 429) return false;
+      throw err;
     }
   }
 
@@ -781,6 +795,17 @@ export class AuthService {
         status: sql`CASE WHEN ${users.status} = 'PENDING_VERIFICATION' THEN 'ACTIVE'::user_status ELSE ${users.status} END`,
       })
       .where(eq(users.id, row.userId));
+    // Older reset links must die too: one may sit in a mailbox someone else can read.
+    await this.db
+      .update(emailTokens)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(emailTokens.userId, row.userId),
+          eq(emailTokens.purpose, 'PASSWORD_RESET'),
+          isNull(emailTokens.usedAt),
+        ),
+      );
     await this.revokeAllSessions(row.userId, 'password_reset');
     await this.audit.record(
       {
