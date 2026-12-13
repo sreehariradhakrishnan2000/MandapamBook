@@ -21,7 +21,7 @@ RUN pnpm --filter @mandapambook/shared build \
 # nginx security fixes sooner (1.30.7 was in Alpine while that image was still on 1.30.6).
 # The pieces that image provided are ours instead: nginx.conf (non-root paths, port 8080),
 # web-entrypoint.sh (template rendering) and the unprivileged user.
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 RUN apk upgrade --no-cache \
  && apk add --no-cache nginx gettext-envsubst ca-certificates \
  && rm -f /etc/nginx/http.d/default.conf \
